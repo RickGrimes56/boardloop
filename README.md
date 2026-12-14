@@ -4,18 +4,15 @@
 
 串口的主入口是 Agent 的分段读取。结果回到对话里，不在网页上编译或烧录。
 
-## 装成插件
+## 安装
 
-市场搜索里没有 boardloop，它还没提交到公开市场。装到本机之后，出现在已安装的 MCP 里，不在「浏览市场」的搜索结果里。
+侧边栏打开 **Customize**，搜索 **boardloop**，点 **Install**，范围选用户。然后打开 Cortex-M 工程，直接说：「扫一下工程，编译，用 OpenOCD 烧录，再盯着 COM 口。」串口新增的行会分段回到对话里。
 
-把这个仓库放到：
+本机要有 Python 3.10 或更新，并且命令名是 `python`。编译用 `arm-none-eabi-gcc`，烧录用 OpenOCD 或 `st-flash`。Windows 看串口再执行 `pip install pyserial`。
 
-- Windows：`%USERPROFILE%\.cursor\plugins\local\boardloop`
-- macOS / Linux：`~/.cursor/plugins/local/boardloop`
+公开市场从 GitHub 上的公开仓库收录，每条都要审核。把本仓库推到公开的 GitHub 仓库后，打开 [cursor.com/marketplace/publish](https://cursor.com/marketplace/publish) 提交链接。同一份也可以交到 [grok.com/marketplace/submit-a-plugin](https://grok.com/marketplace/submit-a-plugin)，发布位置选 Cursor。审核通过后，Customize 的搜索里会出现 boardloop。
 
-目录名就叫 `boardloop`，里面要能看到 `.cursor-plugin/plugin.json`。建目录联接或直接拷过去都行。完全退出 Cursor 再打开。Customize → MCPs 里会出现带 `boardloop` 的服务器，把开关打开。Windows 上这个插件用 `python` 启动。如果起不来，把插件目录里 `mcp.json` 的 `command` 改成 `py`，`args` 改成 `["-3", "${CURSOR_PLUGIN_ROOT}/boardloop/mcp_entry.py"]`。
-
-然后打开你的 Cortex-M 工程，直接说：「扫一下工程，编译，用 OpenOCD 烧录，再盯着 COM 口。」串口新增的行会分段回到对话里。
+## 厂家脚本
 
 厂家那份文件是 OpenOCD 的目标脚本，扩展名 `.cfg`。GD32、AT32、MM32 这一类通常要厂家给的那份，ST 多数可以先用 OpenOCD 自带的 `target/stm32f1x.cfg` 这类脚本。外设寄存器的名字另要厂家的 `.svd`，没有它也能下断点。
 
@@ -81,7 +78,7 @@
 
 ## 示例工程
 
-网页只说明怎么把插件装进 Cursor，不在网页上编译或烧录。示例工程在本机跑：
+网页说明怎么从 IDE 市场安装。编译和烧录在本机跑。示例工程：
 
 ```bash
 python3 -m boardloop loop --root firmware/heartbeat

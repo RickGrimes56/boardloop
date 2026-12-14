@@ -16,7 +16,7 @@ const mono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: "Boardloop",
-  description: "装进 Cursor 的 Cortex-M 插件。编译、OpenOCD 烧录和串口日志都在你自己的电脑上。",
+  description: "从 IDE 市场安装的 Cortex-M 插件。编译、OpenOCD 烧录和串口日志都在你自己的电脑上。",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

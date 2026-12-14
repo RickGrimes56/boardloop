@@ -3,12 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const steps = [
   {
-    title: "放到本机插件目录",
-    body: "Windows 放到 %USERPROFILE%\\.cursor\\plugins\\local\\boardloop。macOS 和 Linux 放到 ~/.cursor/plugins/local/boardloop。目录名就是 boardloop，里面要能看到 .cursor-plugin/plugin.json。",
-  },
-  {
-    title: "在 Cursor 里打开",
-    body: "完全退出 Cursor 再打开。Customize → MCPs 里打开 boardloop。Windows 上如果起不来，把插件目录里 mcp.json 的 command 改成 py，args 改成 [\"-3\", \"${CURSOR_PLUGIN_ROOT}/boardloop/mcp_entry.py\"]。",
+    title: "在 IDE 里安装",
+    body: "侧边栏打开 Customize，搜索 boardloop，点 Install，范围选用户。审核通过后，这个名字会出现在搜索里，装上就能在所有工程里用。",
   },
   {
     title: "对本机环境说一句话",
@@ -26,7 +22,7 @@ export default function Home() {
           编译、OpenOCD 烧录、调试和 COM 口日志都在你自己的电脑上完成。Agent 直接拿到结果，不用把日志贴回来。
         </p>
         <div className="flex flex-wrap gap-2">
-          <Badge>本机插件</Badge>
+          <Badge>IDE 市场</Badge>
           <Badge variant="secondary">STM32 / GD32 / Cortex-M</Badge>
         </div>
       </header>
@@ -62,7 +58,7 @@ export default function Home() {
         </CardHeader>
         <CardContent>
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground wrap-anywhere">
-            <li>Python 3.10 或更新</li>
+            <li>Python 3.10 或更新，命令名是 python</li>
             <li>arm-none-eabi-gcc</li>
             <li>OpenOCD 或 st-flash</li>
             <li>Windows 看串口时：pip install pyserial</li>
