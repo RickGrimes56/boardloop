@@ -57,7 +57,7 @@ export function BoardForm({ onSaved }: { onSaved: (state: BoardState) => void })
       if (body.state) {
         onSaved(body.state as BoardState);
       }
-      setNotice("演示已按这些选项更新。");
+      setNotice("已按这些选项接上。");
       await load(true);
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : "没有保存");
@@ -116,7 +116,7 @@ export function BoardForm({ onSaved }: { onSaved: (state: BoardState) => void })
         </div>
         {chip?.needsVendor && !draft.vendorCfg ? (
           <p className="text-sm text-muted-foreground">
-            {chip.label} 的烧录和调试通常要用厂家的 .cfg。放进你自己的工程后，由本机插件使用。这个公开页面读不到你电脑上的文件。
+            {chip.label} 的烧录和调试通常要用厂家的 .cfg。把文件放进工程目录，再点「刷新菜单」，它会出现在上面。
           </p>
         ) : null}
         {chip?.cpu ? <p className="text-sm text-muted-foreground">内核 {chip.cpu}</p> : null}
