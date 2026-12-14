@@ -289,6 +289,41 @@ class McpTests(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class ChoiceTests(unittest.TestCase):
+    def test_menu_save_keeps_sources_and_rejects_a_stray_path(self) -> None:
+        from boardloop.choices import apply_form, form_options
+
+        root = Path(tempfile.mkdtemp())
+        project = root / "heartbeat"
+        shutil.copytree(SAMPLE, project, ignore=shutil.ignore_patterns("build"))
+        try:
+            options = form_options(project, load_config(project), [])
+            values = {item["value"] for item in options["chips"]}
+            self.assertIn("STM32F103C8", values)
+            self.assertIn("GD32F303CC", values)
+            apply_form(project, {
+                "chip": "STM32F407VG",
+                "target": "hardware",
+                "build": "gcc",
+                "interface": "cmsis-dap",
+                "port": "COM10",
+                "baud": 115200,
+                "expect": "alive",
+                "vendorCfg": "",
+                "svd": "",
+            })
+            saved = json.loads((project / "boardloop.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["chip"], "STM32F407VG")
+            self.assertEqual(saved["target"], "hardware")
+            self.assertEqual(saved["serial"]["port"], "COM10")
+            self.assertEqual(saved["flash"]["interface"], "cmsis-dap")
+            self.assertIn("startup.s", saved["build"]["sources"])
+            with self.assertRaises(ConfigError):
+                apply_form(project, {**saved, "chip": "not-a-chip", "vendorCfg": "../secret.cfg"})
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+
 class CortexTests(unittest.TestCase):
     def test_chip_families(self) -> None:
         from boardloop.chips import lookup_chip

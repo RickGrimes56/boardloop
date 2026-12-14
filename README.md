@@ -86,7 +86,7 @@ npm install
 npm run dev
 ```
 
-浏览器打开本机的驾驶舱页面。示例工程 `firmware/heartbeat` 的 `target` 是 `sim`：
+浏览器打开本机的驾驶舱页面。芯片、下载器、串口、波特率和厂家脚本都在「这块板」的菜单里点选，不用手写 JSON。示例工程 `firmware/heartbeat` 的 `target` 是 `sim`：
 
 - 编译是真的，用 `arm-none-eabi-gcc` 链出 STM32F103C8 的 elf，并读 FLASH/RAM。
 - 烧录明确标成仿真，不会写进芯片。

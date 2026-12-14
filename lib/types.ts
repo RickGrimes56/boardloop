@@ -1,3 +1,35 @@
+export type MenuChoice = {
+  value: string;
+  label: string;
+  cpu?: string;
+  needsVendor?: boolean;
+};
+
+export type BoardDraft = {
+  chip: string;
+  target: string;
+  build: string;
+  interface: string;
+  port: string;
+  baud: number;
+  expect: string;
+  vendorCfg: string;
+  svd: string;
+};
+
+export type BoardOptions = {
+  chips: MenuChoice[];
+  modes: MenuChoice[];
+  builds: MenuChoice[];
+  interfaces: MenuChoice[];
+  bauds: number[];
+  expects: MenuChoice[];
+  ports: string[];
+  vendorCfgs: string[];
+  svds: string[];
+  current: BoardDraft;
+};
+
 export type MemoryRegion = {
   used: number | null;
   size: number | null;

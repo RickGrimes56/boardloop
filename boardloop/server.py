@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from boardloop import __version__
+from boardloop.config import ConfigError
 from boardloop.engine import Busy, Engine
 
 
@@ -68,6 +69,9 @@ def _make_handler(engine: Engine):
             if path == "/api/state":
                 self._json(200, engine.snapshot())
                 return
+            if path == "/api/options":
+                self._json(200, engine.form_options())
+                return
             if path == "/api/events":
                 self._events()
                 return
@@ -86,6 +90,20 @@ def _make_handler(engine: Engine):
             if path == "/api/cancel":
                 engine.request_cancel()
                 self._json(200, {"ok": True})
+                return
+            if path == "/api/config":
+                try:
+                    engine.apply_form(body)
+                except Busy as exc:
+                    self._json(409, {
+                        "ok": False,
+                        "error": f"已有任务在跑：{exc.run.get('action')}。等它结束，或点取消。",
+                    })
+                    return
+                except ConfigError as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
+                    return
+                self._json(200, {"ok": True, "state": engine.snapshot()})
                 return
             if path != "/api/run":
                 self._json(404, {"ok": False, "error": "没有这个接口"})

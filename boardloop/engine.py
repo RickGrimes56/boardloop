@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from boardloop.chips import lookup_chip
+from boardloop.choices import apply_form, form_options
 from boardloop.config import ConfigError, ProjectConfig, inside, load_config
 from boardloop.debug import debug_lines, gdb_binary, openocd_argv
 from boardloop.parsers import parse_diagnostics, parse_memory_usage, parse_serial, parse_size_a
@@ -122,6 +123,21 @@ class Engine:
         self.memory = None
         self.serial = _fresh_serial()
         self._reload()
+
+    def form_options(self) -> dict:
+        self.ports = list_ports()
+        return form_options(self.root, self.config, self.ports)
+
+    def apply_form(self, payload: dict) -> None:
+        with self.mu:
+            if self.run and self.run.get("status") == "running":
+                raise Busy(self.run)
+        apply_form(self.root, payload)
+        with self.mu:
+            self._reload()
+            self.ports = list_ports()
+            self.revision += 1
+        self._publish(force=True)
 
     def snapshot(self) -> dict:
         with self.mu:
@@ -1068,7 +1084,7 @@ def _hints(toolchain: dict, cfg: ProjectConfig | None) -> list[str]:
     if cfg and cfg.target == "hardware" and not toolchain["pyserial"] and os.name == "nt":
         hints.append("Windows 读串口需要 pip install pyserial。")
     if cfg and cfg.target == "sim":
-        hints.append("当前是仿真。接到板子后把 boardloop.json 的 target 改成 hardware，并写上 serial.port。")
+        hints.append("当前是仿真。在菜单里改成「接到板子上」，再选串口和下载器。")
     if cfg and cfg.target == "hardware":
         family = lookup_chip(cfg.chip)
         if family and family.needs_vendor and not cfg.debug.get("vendorCfg"):

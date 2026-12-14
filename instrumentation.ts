@@ -1,6 +1,10 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { startDaemon } = await import("./lib/daemon");
-    await startDaemon();
+    try {
+      const { startDaemon } = await import("./lib/daemon");
+      await startDaemon();
+    } catch {
+      // The page still opens. Menus stay usable, and save explains that Python is missing.
+    }
   }
 }

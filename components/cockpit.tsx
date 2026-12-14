@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BoardForm } from "@/components/board-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,11 +55,11 @@ export function Cockpit() {
     const pull = async () => {
       try {
         const response = await fetch("/api/state", { cache: "no-store" });
-        const body = await response.json();
+        const body = await readJson(response);
         if (!response.ok) {
           throw new Error(body.error || "驾驶舱暂时读不到状态");
         }
-        apply(body);
+        apply(body as BoardState);
       } catch (caught) {
         if (alive) {
           setError(caught instanceof Error ? caught.message : "连不上驾驶舱");
@@ -69,7 +70,13 @@ export function Cockpit() {
     const timer = window.setInterval(() => void pull(), 800);
     const source = new EventSource("/api/events");
     source.addEventListener("state", (event) => {
-      apply(JSON.parse((event as MessageEvent).data) as BoardState);
+      try {
+        apply(JSON.parse((event as MessageEvent).data) as BoardState);
+      } catch {
+        if (alive) {
+          setError("驾驶舱服务没有起来。本机需要 Python 3.10+。");
+        }
+      }
     });
     return () => {
       alive = false;
@@ -91,47 +98,30 @@ export function Cockpit() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, actor: "user" }),
     });
-    const body = await response.json();
+    const body = await readJson(response);
     if (!response.ok) {
       setNotice(body.error || "没有启动");
     }
   }
 
-  if (!state && !error) {
-    return <p className="p-8 text-sm text-muted-foreground">正在连接驾驶舱…</p>;
-  }
-
-  if (!state) {
-    return (
-      <main className="mx-auto max-w-lg p-8">
-        <h1 className="text-xl font-semibold">驾驶舱没连上</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-        <Button className="mt-4" onClick={() => window.location.reload()}>
-          重试
-        </Button>
-      </main>
-    );
-  }
-
-  const running = state.run?.status === "running";
-  const targetSim = state.project.target === "sim";
+  const running = state?.run?.status === "running";
+  const targetSim = state?.project.target === "sim";
 
   return (
     <main className="mx-auto flex min-h-full max-w-6xl flex-col gap-4 p-4 md:p-6">
       <header className="flex flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs tracking-[0.18em] text-primary">BOARDLOOP</p>
-          <h1 className="mt-1 text-2xl font-semibold">{state.project.name || "未命名工程"}</h1>
+          <h1 className="mt-1 text-2xl font-semibold">{state?.project.name || "未命名工程"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {state.project.chip || "芯片未知"}
-            {state.project.cpu ? ` · ${state.project.cpu}` : ""}
-            {" · "}
-            {shortRoot(state.project.root)}
+            {state?.project.chip || "芯片未知"}
+            {state?.project.cpu ? ` · ${state.project.cpu}` : ""}
+            {state ? ` · ${shortRoot(state.project.root)}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={targetSim ? "secondary" : "default"}>{targetSim ? "仿真" : "实机"}</Badge>
-          {state.run ? (
+          {state?.run ? (
             <Badge variant="outline">
               {actorLabel(state.run.actor)} · {statusText[state.run.status] || state.run.status}
             </Badge>
@@ -139,25 +129,27 @@ export function Cockpit() {
         </div>
       </header>
 
+      {!state && !error ? <p className="text-sm text-muted-foreground">正在连接驾驶舱…</p> : null}
       {targetSim ? (
         <p className="text-sm text-muted-foreground">
-          编译用的是本机 arm-none-eabi-gcc。烧录不会写进芯片，串口文本来自主机上同一份心跳代码。接到板子后，把 boardloop.json 的 target 改成 hardware。
+          编译用的是本机 arm-none-eabi-gcc。烧录不会写进芯片，串口文本来自主机上同一份代码。要接板子，在下面的菜单里选「接到板子上」。
         </p>
       ) : null}
-      {state.configError ? <p className="text-sm text-destructive">{state.configError}</p> : null}
+      <BoardForm onSaved={(next) => { setState(next); setError(""); }} />
+      {state?.configError ? <p className="text-sm text-destructive">{state.configError}</p> : null}
       {notice ? <p className="text-sm text-destructive">{notice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => void run("loop")} disabled={running}>
-          {running && state.run?.action === "loop" ? "闭环进行中" : "闭环"}
+        <Button onClick={() => void run("loop")} disabled={!state || running}>
+          {running && state?.run?.action === "loop" ? "闭环进行中" : "闭环"}
         </Button>
         {actions.map((action) => (
           <Button
             key={action.id}
             variant="outline"
             onClick={() => void run(action.id)}
-            disabled={running}
+            disabled={!state || running}
           >
             {action.label}
           </Button>
@@ -165,13 +157,13 @@ export function Cockpit() {
         <Button
           variant="destructive"
           onClick={() => void fetch("/api/cancel", { method: "POST" })}
-          disabled={!running}
+          disabled={!state || !running}
         >
           取消
         </Button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)_300px]">
+      {state ? <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)_300px]">
         <Card>
           <CardHeader>
             <CardTitle>阶梯</CardTitle>
@@ -269,9 +261,9 @@ export function Cockpit() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      </div> : null}
 
-      {state.hints.length > 0 ? (
+      {state && state.hints.length > 0 ? (
         <ul className="space-y-1 text-sm text-muted-foreground">
           {state.hints.map((hint) => (
             <li key={hint}>{hint}</li>
@@ -280,6 +272,22 @@ export function Cockpit() {
       ) : null}
     </main>
   );
+}
+
+async function readJson(response: Response): Promise<{ error?: string }> {
+  const text = await response.text();
+  if (!text) {
+    return {};
+  }
+  try {
+    return JSON.parse(text) as { error?: string };
+  } catch {
+    const snippet = text.replace(/\s+/g, " ").slice(0, 80);
+    if (snippet.startsWith("Internal S")) {
+      throw new Error("驾驶舱服务没有起来。本机需要 Python 3.10+。");
+    }
+    throw new Error(snippet || "驾驶舱没有返回数据");
+  }
 }
 
 function Meter({ label, region }: { label: string; region: MemoryRegion | null }) {

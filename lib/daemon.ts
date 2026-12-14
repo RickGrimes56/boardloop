@@ -10,14 +10,19 @@ export function daemonPort(): number {
   return port;
 }
 
-export function startDaemon(): Promise<void> {
+export async function startDaemon(): Promise<void> {
+  if (await canConnect()) {
+    return;
+  }
   if (!starting) {
-    starting = ensure().catch((error: unknown) => {
+    starting = ensure().finally(() => {
       starting = null;
-      throw error;
     });
   }
-  return starting;
+  await starting;
+  if (!(await canConnect())) {
+    throw new Error("驾驶舱服务没有起来。本机需要 Python 3.10+。");
+  }
 }
 
 async function ensure(): Promise<void> {
