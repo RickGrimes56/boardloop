@@ -130,11 +130,10 @@ export function Cockpit() {
       </header>
 
       {!state && !error ? <p className="text-sm text-muted-foreground">正在连接驾驶舱…</p> : null}
-      {targetSim ? (
-        <p className="text-sm text-muted-foreground">
-          编译用的是本机 arm-none-eabi-gcc。烧录不会写进芯片，串口文本来自主机上同一份代码。要接板子，在下面的菜单里选「接到板子上」。
-        </p>
-      ) : null}
+      <p className="text-sm text-muted-foreground">
+        这个页面谁都能打开，只演示菜单和闭环，不会动你的工程，也不会碰你的板子。编译、OpenOCD
+        烧录和 COM 口日志在你装进 Cursor 的插件里进行，跑在你自己的电脑上。
+      </p>
       <BoardForm onSaved={(next) => { setState(next); setError(""); }} />
       {state?.configError ? <p className="text-sm text-destructive">{state.configError}</p> : null}
       {notice ? <p className="text-sm text-destructive">{notice}</p> : null}

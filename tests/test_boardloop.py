@@ -289,6 +289,20 @@ class McpTests(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class StreamTests(unittest.TestCase):
+    def test_only_four_live_streams(self) -> None:
+        from boardloop.engine import TooManyStreams
+
+        engine = Engine(SAMPLE)
+        held = [engine.subscribe() for _ in range(4)]
+        with self.assertRaises(TooManyStreams):
+            engine.subscribe()
+        engine.unsubscribe(held.pop())
+        extra = engine.subscribe()
+        for item in [*held, extra]:
+            engine.unsubscribe(item)
+
+
 class ChoiceTests(unittest.TestCase):
     def test_menu_save_keeps_sources_and_rejects_a_stray_path(self) -> None:
         from boardloop.choices import apply_form, form_options

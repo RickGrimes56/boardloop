@@ -79,20 +79,20 @@
 }
 ```
 
-## 驾驶舱
+## 公开页面
+
+谁都能打开的驾驶舱只做演示。菜单和闭环留在这一次浏览里，不写文件，不调用编译器，不打开串口，也不烧录。
+
+真正的编译、OpenOCD 烧录、调试和 COM 口日志在每个开发者自己的 Cursor 里，由插件在本机完成。
+
+## 本机驾驶舱
 
 ```bash
 npm install
 npm run dev
 ```
 
-浏览器打开本机的驾驶舱页面。芯片、下载器、串口、波特率和厂家脚本都在「这块板」的菜单里点选，不用手写 JSON。示例工程 `firmware/heartbeat` 的 `target` 是 `sim`：
-
-- 编译是真的，用 `arm-none-eabi-gcc` 链出 STM32F103C8 的 elf，并读 FLASH/RAM。
-- 烧录明确标成仿真，不会写进芯片。
-- 串口跑的是同一份 `heartbeat.c`，在主机上打印 `[alive]` 和 `wave` 行。
-
-接到板子后把 `target` 改成 `hardware`，写上 `serial.port`。Windows 读串口需要 `pip install pyserial`。
+浏览器里看到的是同一套演示。要看真实编译结果，用插件或 `python3 -m boardloop` 跑 `firmware/heartbeat`。示例工程的 `target` 是 `sim`：编译用 `arm-none-eabi-gcc`，烧录不会写进芯片，串口在主机上打印 `[alive]`。接到板子后把 `target` 改成 `hardware`，写上 `serial.port`。Windows 读串口需要 `pip install pyserial`。
 
 ## 本机要有什么
 

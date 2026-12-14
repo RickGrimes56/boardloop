@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from boardloop import __version__
 from boardloop.config import ConfigError
-from boardloop.engine import Busy, Engine
+from boardloop.engine import Busy, Engine, TooManyStreams
 
 
 def serve(root: Path, port: int) -> None:
@@ -73,7 +73,10 @@ def _make_handler(engine: Engine):
                 self._json(200, engine.form_options())
                 return
             if path == "/api/events":
-                self._events()
+                try:
+                    self._events()
+                except TooManyStreams:
+                    self._json(429, {"ok": False, "error": "同时看的人太多"})
                 return
             self._json(404, {"ok": False, "error": "没有这个接口"})
 

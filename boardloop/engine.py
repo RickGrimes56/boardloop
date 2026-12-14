@@ -63,6 +63,13 @@ class Busy(Exception):
         self.run = run
 
 
+class TooManyStreams(Exception):
+    pass
+
+
+MAX_STREAMS = 4
+
+
 def probe_tools() -> dict:
     names = {
         "armGcc": "arm-none-eabi-gcc",
@@ -146,6 +153,8 @@ class Engine:
     def subscribe(self) -> queue.Queue:
         item: queue.Queue = queue.Queue(maxsize=8)
         with self.mu:
+            if len(self.listeners) >= MAX_STREAMS:
+                raise TooManyStreams()
             self.listeners.append(item)
             snap = self._view()
         self._offer(item, snap)
