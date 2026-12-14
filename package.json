@@ -6,7 +6,7 @@
     "dev": "next dev -H 127.0.0.1 -p 8743",
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 8743",
-    "lint": "eslint app components lib proxy.ts instrumentation.ts"
+    "lint": "eslint app components lib"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

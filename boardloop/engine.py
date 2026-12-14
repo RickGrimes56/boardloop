@@ -1093,7 +1093,7 @@ def _hints(toolchain: dict, cfg: ProjectConfig | None) -> list[str]:
     if cfg and cfg.target == "hardware" and not toolchain["pyserial"] and os.name == "nt":
         hints.append("Windows 读串口需要 pip install pyserial。")
     if cfg and cfg.target == "sim":
-        hints.append("当前是仿真。在菜单里改成「接到板子上」，再选串口和下载器。")
+        hints.append("当前是仿真。接到板子时把 target 改成 hardware，并告诉 Agent 串口和下载器。")
     if cfg and cfg.target == "hardware":
         family = lookup_chip(cfg.chip)
         if family and family.needs_vendor and not cfg.debug.get("vendorCfg"):

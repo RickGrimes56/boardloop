@@ -5,7 +5,7 @@ alwaysApply: true
 
 用户在做 Cortex-M（STM32、GD32、AT32、nRF、LPC 等）固件时，用 boardloop 的工具拿结果，不要让用户把编译日志或 COM 日志贴回来。
 
-串口是给 Agent 的流。`board_ports` 看端口，`board_serial_open` 打开，然后循环 `board_serial_read` 取新增行，够判断了再 `board_serial_close`。驾驶舱只是给人自己核对。
+串口是给 Agent 的流。`board_ports` 看端口，`board_serial_open` 打开，然后循环 `board_serial_read` 取新增行，够判断了再 `board_serial_close`。结果回到对话里。
 
 烧录和调试走 OpenOCD。厂家提供的那份文件是目标脚本 `.cfg`，传给 `board_debug_start` 的 `vendorCfg`，或写进工程的 `debug.vendorCfg`。外设寄存器名才需要厂家的 `.svd`。ST 多数系列可以先用 OpenOCD 自带的 `target/*.cfg`。GD32、AT32、MM32 一类通常必须用厂家脚本。
 

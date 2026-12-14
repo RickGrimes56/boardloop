@@ -2,7 +2,7 @@
 
 给 Cursor 用的 Cortex-M 插件。Agent 自己编译、用 OpenOCD 烧录和调试，COM 口日志按段送回对话，不用再把日志贴回去。
 
-驾驶舱给人自己核对：阶梯、日志、FLASH/RAM 占用、串口波形。串口的主入口是 Agent 的分段读取。
+串口的主入口是 Agent 的分段读取。结果回到对话里，不在网页上编译或烧录。
 
 ## 装成插件
 
@@ -15,7 +15,7 @@
 
 目录名就叫 `boardloop`，里面要能看到 `.cursor-plugin/plugin.json`。建目录联接或直接拷过去都行。完全退出 Cursor 再打开。Customize → MCPs 里会出现带 `boardloop` 的服务器，把开关打开。Windows 上这个插件用 `python` 启动。如果起不来，把插件目录里 `mcp.json` 的 `command` 改成 `py`，`args` 改成 `["-3", "${CURSOR_PLUGIN_ROOT}/boardloop/mcp_entry.py"]`。
 
-然后打开你的 Cortex-M 工程，直接说：「扫一下工程，编译，用 OpenOCD 烧录，再盯着 COM 口。」串口新增的行会分段回到对话里。你自己要核对时再看驾驶舱。
+然后打开你的 Cortex-M 工程，直接说：「扫一下工程，编译，用 OpenOCD 烧录，再盯着 COM 口。」串口新增的行会分段回到对话里。
 
 厂家那份文件是 OpenOCD 的目标脚本，扩展名 `.cfg`。GD32、AT32、MM32 这一类通常要厂家给的那份，ST 多数可以先用 OpenOCD 自带的 `target/stm32f1x.cfg` 这类脚本。外设寄存器的名字另要厂家的 `.svd`，没有它也能下断点。
 
@@ -79,20 +79,21 @@
 }
 ```
 
-## 驾驶舱
+## 示例工程
+
+网页只说明怎么把插件装进 Cursor，不在网页上编译或烧录。示例工程在本机跑：
 
 ```bash
-npm install
-npm run dev
+python3 -m boardloop loop --root firmware/heartbeat
 ```
 
-浏览器打开驾驶舱。芯片、下载器、串口、波特率和厂家脚本都在「这块板」里点选，保存后写入工程里的 `boardloop.json`。示例工程 `firmware/heartbeat` 的 `target` 是 `sim`：
+它的 `target` 是 `sim`：
 
 - 编译是真的，用 `arm-none-eabi-gcc` 链出 STM32F103C8 的 elf，并读 FLASH/RAM。
 - 烧录明确标成仿真，不会写进芯片。
 - 串口跑的是同一份 `heartbeat.c`，在主机上打印 `[alive]` 和 `wave` 行。
 
-在菜单里改成「接到板子上」并选好串口，就会走 OpenOCD。Windows 读串口需要 `pip install pyserial`。
+接到板子时把 `target` 改成 `hardware`，并告诉 Agent 串口号。Windows 读串口需要 `pip install pyserial`。
 
 ## 本机要有什么
 

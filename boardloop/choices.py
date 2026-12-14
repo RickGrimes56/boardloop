@@ -92,29 +92,29 @@ def apply_form(root: Path, payload: dict) -> None:
     if existing.get("chip"):
         allowed.add(str(existing["chip"]))
     if chip not in allowed or lookup_chip(chip) is None:
-        raise ConfigError("请从菜单里选一颗芯片")
+        raise ConfigError("请指定一颗支持的芯片")
     target = str(payload.get("target") or "")
     if target not in {value for value, _label in MODES}:
         raise ConfigError("请选择接到板子还是只在电脑上仿真")
     build_choice = str(payload.get("build") or "auto")
     if build_choice not in {value for value, _label in BUILDS}:
-        raise ConfigError("请从菜单里选构建方式")
+        raise ConfigError("请指定构建方式")
     interface = str(payload.get("interface") or "stlink")
     if interface not in {value for value, _label in INTERFACES}:
-        raise ConfigError("请从菜单里选下载器")
+        raise ConfigError("请指定下载器")
     try:
         baud = int(payload.get("baud") or 115200)
     except (TypeError, ValueError) as exc:
-        raise ConfigError("请从菜单里选波特率") from exc
+        raise ConfigError("请指定波特率") from exc
     if baud not in BAUDS:
-        raise ConfigError("请从菜单里选波特率")
+        raise ConfigError("请指定波特率")
     expect_id = str(payload.get("expect") or "alive")
     if expect_id == "keep":
         pattern = str((_read_existing(root).get("serial") or {}).get("expect") or r"\[alive\]")
     else:
         pattern = next((item[2] for item in EXPECTS if item[0] == expect_id), "")
     if not pattern:
-        raise ConfigError("请从菜单里选串口要看到的字")
+        raise ConfigError("请指定串口里要看到的字")
     port = str(payload.get("port") or "auto")
     if port != "auto":
         check_port(port)
@@ -245,7 +245,7 @@ def _picked_file(value, known: list[str], label: str) -> str:
     if text in ("", "none"):
         return ""
     if text not in known:
-        raise ConfigError(f"菜单里没有这份{label}。先把文件放进工程目录，再刷新菜单。")
+        raise ConfigError(f"工程里没有这份{label}。先把文件放进工程目录。")
     return text
 
 

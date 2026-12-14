@@ -15,8 +15,8 @@ const mono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Boardloop 驾驶舱",
-  description: "编译、烧录、串口在同一块面板里，Cursor 里的 Agent 直接读结果。",
+  title: "Boardloop",
+  description: "装进 Cursor 的 Cortex-M 插件。编译、OpenOCD 烧录和串口日志都在你自己的电脑上。",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

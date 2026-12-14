@@ -21,7 +21,7 @@ description: 对 Cortex-M 工程编译、用 OpenOCD 烧录和调试，并把 CO
 
 ## 串口是流，不是一份日志
 
-用户自己看的面板是核对用的。Agent 要看 COM，按这个循环：
+结果回到对话里，用户在对话里核对。Agent 要看 COM，按这个循环：
 
 1. `board_ports`
 2. `board_serial_open`，带上端口和波特率

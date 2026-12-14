@@ -5,7 +5,7 @@ alwaysApply: true
 
 这个仓库用 boardloop 做 Cortex-M 固件闭环。编译、烧录、OpenOCD 调试和 COM 口都走工具，不要叫用户把日志贴回来。
 
-看串口时用 `board_ports`、`board_serial_open`，然后循环 `board_serial_read` 取新增行。这是给 Agent 的流。一次性的 `board_serial` 只适合等一条判据。驾驶舱上的串口面板是给人核对的。
+看串口时用 `board_ports`、`board_serial_open`，然后循环 `board_serial_read` 取新增行。这是给 Agent 的流，结果回到对话里。一次性的 `board_serial` 只适合等一条判据。
 
 调试用 `board_debug_start`、`board_debug`、`board_debug_read`、`board_debug_stop`。厂家提供的 OpenOCD 目标脚本是 `.cfg`，填在 `debug.vendorCfg`。外设寄存器名用厂家 `.svd`。ST 多数可以先用 OpenOCD 自带的 target 脚本。
 
