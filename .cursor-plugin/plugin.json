@@ -6,6 +6,7 @@
     "name": "王建豪"
   },
   "homepage": "https://boardloop.apps.grok.bot",
+  "repository": "https://github.com/RickGrimes56/boardloop",
   "license": "MIT",
   "keywords": ["cortex-m", "stm32", "gd32", "openocd", "serial", "embedded", "mcu"],
   "logo": "assets/logo.svg"
