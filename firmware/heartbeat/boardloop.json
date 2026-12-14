@@ -32,5 +32,10 @@
     "baud": 115200,
     "expect": "\\[alive\\] tick=",
     "timeoutSec": 5
+  },
+  "debug": {
+    "interface": "stlink",
+    "vendorCfg": "",
+    "svd": ""
   }
 }

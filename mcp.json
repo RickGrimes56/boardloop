@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "boardloop": {
+      "command": "python",
+      "args": ["${CURSOR_PLUGIN_ROOT}/boardloop/mcp_entry.py"],
+      "env": {
+        "BOARDLOOP_EMBED": "1"
+      }
+    }
+  }
+}

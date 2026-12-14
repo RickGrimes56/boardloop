@@ -260,6 +260,8 @@ class McpTests(unittest.TestCase):
             listed = read_message(proc.stdout)
             names = [item["name"] for item in listed["result"]["tools"]]
             self.assertIn("board_loop", names)
+            self.assertIn("board_serial_read", names)
+            self.assertIn("board_debug_start", names)
             send(proc, {
                 "jsonrpc": "2.0",
                 "id": 3,
@@ -285,6 +287,120 @@ class McpTests(unittest.TestCase):
                 except (ProcessLookupError, ValueError):
                     pass
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class CortexTests(unittest.TestCase):
+    def test_chip_families(self) -> None:
+        from boardloop.chips import lookup_chip
+
+        f103 = lookup_chip("STM32F103C8T6")
+        assert f103 is not None
+        self.assertEqual(f103.cpu, "cortex-m3")
+        self.assertEqual(f103.openocd, "stm32f1x")
+        self.assertFalse(f103.needs_vendor)
+        f407 = lookup_chip("STM32F407VG")
+        assert f407 is not None
+        self.assertEqual(f407.cpu, "cortex-m4")
+        gd32 = lookup_chip("GD32F303CC")
+        assert gd32 is not None
+        self.assertTrue(gd32.needs_vendor)
+        nrf = lookup_chip("nRF52840")
+        assert nrf is not None
+        self.assertEqual(nrf.openocd, "nrf52")
+
+    def test_scan_keeps_cortex_and_skips_other_cpus(self) -> None:
+        from boardloop.scan import scan_workspace
+
+        root = Path(tempfile.mkdtemp())
+        try:
+            app = root / "app"
+            app.mkdir()
+            (app / "CMakeLists.txt").write_text(
+                "STM32F407VG\narm-none-eabi-gcc -mcpu=cortex-m4\n",
+                encoding="utf-8",
+            )
+            noise = root / "node_modules" / "lib"
+            noise.mkdir(parents=True)
+            (noise / "CMakeLists.txt").write_text("arm-none-eabi-gcc -mcpu=cortex-m3\n", encoding="utf-8")
+            rv = root / "rv"
+            rv.mkdir()
+            (rv / "Makefile").write_text("riscv64-unknown-elf-gcc\n", encoding="utf-8")
+            hits = scan_workspace([root])
+            names = [item["name"] for item in hits]
+            self.assertEqual(names, ["app"])
+            self.assertEqual(hits[0]["cpu"], "cortex-m4")
+            self.assertEqual(hits[0]["chip"], "STM32F407VG")
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_vendor_cfg_path_and_openocd_argv(self) -> None:
+        from boardloop.debug import check_gdb_command, load_svd, openocd_argv
+
+        raw = json.loads((SAMPLE / "boardloop.json").read_text(encoding="utf-8"))
+        raw["debug"] = {"vendorCfg": "../evil.cfg"}
+        project = Path(tempfile.mkdtemp()) / "fw"
+        project.mkdir()
+        (project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+        with self.assertRaises(ConfigError):
+            load_config(project)
+        raw["debug"] = {"vendorCfg": "openocd/chip.cfg"}
+        (project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+        loaded = load_config(project)
+        self.assertEqual(loaded.debug["vendorCfg"], "openocd/chip.cfg")
+
+        vendor = project / "openocd" / "chip.cfg"
+        vendor.parent.mkdir()
+        vendor.write_text("set _CHIPNAME gd32\n", encoding="utf-8")
+        argv = openocd_argv("/usr/bin/openocd", "stlink", "stm32f1x", "openocd/chip.cfg", project, ["gdb_port 3333"])
+        files = [argv[index + 1] for index, item in enumerate(argv) if item == "-f"]
+        self.assertIn("interface/stlink.cfg", files)
+        self.assertIn(str(vendor), files)
+
+        vendor.write_text("source [find interface/cmsis-dap.cfg]\n", encoding="utf-8")
+        argv = openocd_argv("/usr/bin/openocd", "stlink", "stm32f1x", "openocd/chip.cfg", project, [])
+        files = [argv[index + 1] for index, item in enumerate(argv) if item == "-f"]
+        self.assertEqual(files, [str(vendor)])
+
+        self.assertEqual(check_gdb_command("info registers"), "info registers")
+        self.assertEqual(check_gdb_command("monitor reset halt"), "monitor reset halt")
+        with self.assertRaises(ConfigError):
+            check_gdb_command("shell ls")
+        with self.assertRaises(ConfigError):
+            check_gdb_command("python print(1)")
+
+        svd = project / "chip.svd"
+        svd.write_text(
+            "<peripheral><name>GPIOA</name><baseAddress>0x40010800</baseAddress>"
+            "<description>gpio</description><registers><register><name>CRL</name>"
+            "<addressOffset>0x00</addressOffset><description>control</description></register></registers></peripheral>",
+            encoding="utf-8",
+        )
+        parsed = load_svd(svd)
+        self.assertEqual(parsed[0]["name"], "GPIOA")
+        self.assertEqual(parsed[0]["registers"][0]["name"], "CRL")
+        shutil.rmtree(project.parent, ignore_errors=True)
+
+    def test_serial_follow_returns_only_new_lines(self) -> None:
+        import pty
+
+        from boardloop.follow import SerialFollow
+
+        master, slave = pty.openpty()
+        follow = SerialFollow()
+        try:
+            follow.start(os.ttyname(slave), 115200)
+            os.write(master, b"boot\n[alive] tick=1\n")
+            first = follow.read(0, 1000, 40)
+            self.assertEqual(first["lines"], ["boot", "[alive] tick=1"])
+            os.write(master, b"[alive] tick=2\n")
+            second = follow.read(first["cursor"], 1000, 40)
+            self.assertEqual(second["lines"], ["[alive] tick=2"])
+            third = follow.read(None, 200, 40)
+            self.assertEqual(third["lines"], [])
+        finally:
+            follow.close()
+            os.close(master)
+            os.close(slave)
 
 
 def post(port: int, path: str, body: dict) -> tuple[int, dict]:

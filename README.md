@@ -1,14 +1,48 @@
 # Boardloop
 
-给 Cursor 用的固件闭环。Agent 自己编译、烧录、读串口，编译错误和串口判据直接回到对话里，不用再把日志贴回去。
+给 Cursor 用的 Cortex-M 插件。Agent 自己编译、用 OpenOCD 烧录和调试，COM 口日志按段送回对话，不用再把日志贴回去。
 
-驾驶舱和 Agent 看的是同一份结果：阶梯、日志、FLASH/RAM 占用、串口波形。
+驾驶舱给人自己核对：阶梯、日志、FLASH/RAM 占用、串口波形。串口的主入口是 Agent 的分段读取。
 
-## 在 Cursor 里用
+## 装成插件
 
-仓库已经带了 `.cursor/mcp.json`。用 Cursor 打开这个目录，在 Customize → MCPs 里打开 **boardloop**。Windows 上如果没有 `python3` 命令，把 `command` 改成 `python`。
+市场搜索里没有 boardloop，它还没提交到公开市场。装到本机之后，出现在已安装的 MCP 里，不在「浏览市场」的搜索结果里。
 
-然后直接说：「编译 heartbeat，看 RAM/FLASH，再看串口有没有 `[alive]`。」Agent 会调用 `board_loop`，不会叫你把报错贴回来。
+把这个仓库放到：
+
+- Windows：`%USERPROFILE%\.cursor\plugins\local\boardloop`
+- macOS / Linux：`~/.cursor/plugins/local/boardloop`
+
+目录名就叫 `boardloop`，里面要能看到 `.cursor-plugin/plugin.json`。建目录联接或直接拷过去都行。完全退出 Cursor 再打开。Customize → MCPs 里会出现带 `boardloop` 的服务器，把开关打开。Windows 上这个插件用 `python` 启动。如果起不来，把插件目录里 `mcp.json` 的 `command` 改成 `py`，`args` 改成 `["-3", "${CURSOR_PLUGIN_ROOT}/boardloop/mcp_entry.py"]`。
+
+然后打开你的 Cortex-M 工程，直接说：「扫一下工程，编译，用 OpenOCD 烧录，再盯着 COM 口。」串口新增的行会分段回到对话里。你自己要核对时再看驾驶舱。
+
+厂家那份文件是 OpenOCD 的目标脚本，扩展名 `.cfg`。GD32、AT32、MM32 这一类通常要厂家给的那份，ST 多数可以先用 OpenOCD 自带的 `target/stm32f1x.cfg` 这类脚本。外设寄存器的名字另要厂家的 `.svd`，没有它也能下断点。
+
+```json
+{
+  "name": "my-board",
+  "chip": "GD32F303CC",
+  "cpu": "cortex-m4",
+  "target": "hardware",
+  "build": { "kind": "make", "dir": "." },
+  "flash": { "interface": "stlink", "target": "stm32f1x" },
+  "debug": {
+    "interface": "stlink",
+    "vendorCfg": "openocd/gd32f30x.cfg",
+    "svd": "GD32F30x.svd"
+  },
+  "serial": { "port": "COM10", "baud": 115200, "expect": "\\[alive\\]", "timeoutSec": 8 }
+}
+```
+
+`debug.vendorCfg` 和 `debug.svd` 可以是工程里的相对路径，也可以是厂家包里的绝对路径。
+
+## 在这个示例仓库里用
+
+仓库已经带了 `.cursor/mcp.json`，指到 `firmware/heartbeat`。用 Cursor 打开这个目录，在 Customize → MCPs 里打开 **boardloop**。Windows 上如果没有 `python3` 命令，把 `command` 改成 `python`。
+
+然后直接说：「编译 heartbeat，看 RAM/FLASH，再看串口有没有 `[alive]`。」Agent 会调用工具，不会叫你把报错贴回来。
 
 对自己的 STM32 工程，把 `BOARDLOOP_ROOT` 指到那个目录，并在工程根放一份 `boardloop.json`。Makefile / CMake 工程如果能搜到 `arm-none-eabi`，也可以不写构建段，先跑体检看它发现了什么。
 

@@ -248,6 +248,9 @@ export function Cockpit() {
           <Card>
             <CardHeader>
               <CardTitle>串口</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                给 Agent 的是分段拉流。这里只给你自己核对。
+              </p>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <p className="text-sm">

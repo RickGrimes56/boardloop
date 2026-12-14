@@ -17,7 +17,9 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from boardloop.chips import lookup_chip
 from boardloop.config import ConfigError, ProjectConfig, inside, load_config
+from boardloop.debug import debug_lines, gdb_binary, openocd_argv
 from boardloop.parsers import parse_diagnostics, parse_memory_usage, parse_serial, parse_size_a
 
 ACTIONS = ("doctor", "build", "flash", "serial", "loop")
@@ -67,6 +69,7 @@ def probe_tools() -> dict:
         "cmake": "cmake",
         "make": "make",
         "openocd": "openocd",
+        "gdb": "arm-none-eabi-gdb",
         "stFlash": "st-flash",
         "objcopy": "arm-none-eabi-objcopy",
         "size": "arm-none-eabi-size",
@@ -356,12 +359,21 @@ class Engine:
             ("cmake", "cmake"),
             ("make", "make"),
             ("openocd", "openocd"),
+            ("gdb", "arm-none-eabi-gdb"),
             ("stFlash", "st-flash"),
         ):
             item = self.toolchain[key]
             lines.append(f"  {label}: {item['path'] or '未找到'}")
         lines.append(f"  pyserial: {'已安装' if self.toolchain['pyserial'] else '未安装'}")
         lines.append("串口: " + (", ".join(self.ports) if self.ports else "没有枚举到"))
+        lines.append("调试文件:")
+        lines.extend(debug_lines(
+            self.config.chip,
+            self.config.debug.get("vendorCfg") or "",
+            self.config.debug.get("svd") or "",
+            self.toolchain["openocd"]["path"],
+            self.toolchain["gdb"]["path"] or gdb_binary(),
+        ))
         self._append_log("doctor", "\n".join(lines) + "\n")
         missing = self._missing_tools()
         if missing:
@@ -394,6 +406,8 @@ class Engine:
             missing.append("cmake")
         elif kind == "make" and not self.toolchain["make"]["ok"]:
             missing.append("make")
+        elif kind == "pio" and not (shutil.which("platformio") or shutil.which("pio")):
+            missing.append("platformio")
         if cfg.target == "sim" and not self.toolchain["hostCc"]["ok"]:
             missing.append("主机 cc")
         return missing
@@ -409,8 +423,13 @@ class Engine:
             result, elf = self._build_gcc()
         elif cfg.build["kind"] == "cmake":
             result, elf = self._build_cmake()
-        else:
+        elif cfg.build["kind"] == "make":
             result, elf = self._build_make()
+        elif cfg.build["kind"] == "pio":
+            result, elf = self._build_pio()
+        else:
+            self._end("build", "failed", "没有可用的构建方式")
+            return False
         if result.cancelled:
             self._end("build", "cancelled", "已取消")
             return False
@@ -501,6 +520,15 @@ class Engine:
             argv.append(cfg.build["target"])
         return self.run_argv(argv, cfg.root, 600, "build"), self._find_elf()
 
+    def _build_pio(self) -> tuple[CommandResult, Path | None]:
+        assert self.config is not None
+        cfg = self.config
+        pio = shutil.which("platformio") or shutil.which("pio") or "platformio"
+        argv = [pio, "run"]
+        if cfg.build["target"]:
+            argv += ["-e", cfg.build["target"]]
+        return self.run_argv(argv, cfg.root, 900, "build"), self._find_elf()
+
     def _flash(self) -> bool:
         assert self.config is not None
         self._begin("flash")
@@ -515,17 +543,19 @@ class Engine:
             return True
         if self.toolchain["openocd"]["ok"]:
             program = "program " + _tcl_path(elf) + " verify reset exit"
-            argv = [
-                self.toolchain["openocd"]["path"],
-                "-f",
-                f"interface/{cfg.flash['interface']}.cfg",
-                "-f",
-                f"target/{cfg.flash['target']}.cfg",
-                "-c",
-                "adapter speed 4000",
-                "-c",
-                program,
-            ]
+            try:
+                argv = openocd_argv(
+                    self.toolchain["openocd"]["path"],
+                    cfg.debug.get("interface") or cfg.flash["interface"],
+                    cfg.flash["target"],
+                    cfg.debug.get("vendorCfg") or "",
+                    cfg.root,
+                    ["adapter speed 4000", program],
+                )
+            except ConfigError as exc:
+                self._append_log("flash", str(exc) + "\n")
+                self._end("flash", "failed", str(exc)[:180])
+                return False
             result = self.run_argv(argv, cfg.root, 90, "flash")
         elif self.toolchain["stFlash"]["ok"] and self.toolchain["objcopy"]["ok"]:
             binary = elf.with_suffix(".bin")
@@ -1039,6 +1069,13 @@ def _hints(toolchain: dict, cfg: ProjectConfig | None) -> list[str]:
         hints.append("Windows 读串口需要 pip install pyserial。")
     if cfg and cfg.target == "sim":
         hints.append("当前是仿真。接到板子后把 boardloop.json 的 target 改成 hardware，并写上 serial.port。")
+    if cfg and cfg.target == "hardware":
+        family = lookup_chip(cfg.chip)
+        if family and family.needs_vendor and not cfg.debug.get("vendorCfg"):
+            hints.append(
+                f"{family.name} 烧录和调试要用厂家提供的 OpenOCD 目标脚本 .cfg，填到 debug.vendorCfg。"
+                "OpenOCD 自带脚本往往对不上这颗料的 flash。"
+            )
     return hints
 
 

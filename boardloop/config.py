@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from boardloop.chips import cpu_of, lookup_chip, memory_of
+
 
 class ConfigError(Exception):
     """The project file, or a discovered project, cannot be run safely."""
@@ -15,14 +17,11 @@ class ConfigError(Exception):
 _TOKEN = re.compile(r"^[A-Za-z0-9_.+-]+$")
 _CPU = re.compile(r"^[a-z0-9-]+$")
 _REL = re.compile(r"^[A-Za-z0-9_./+-]+$")
-_CHIP_MEM = (
-    ("STM32F407ZG", 1024 * 1024, 128 * 1024),
-    ("STM32F407VG", 1024 * 1024, 128 * 1024),
-    ("STM32F411CE", 512 * 1024, 128 * 1024),
-    ("STM32F401CC", 256 * 1024, 64 * 1024),
-    ("STM32F103RC", 256 * 1024, 48 * 1024),
-    ("STM32F103CB", 128 * 1024, 20 * 1024),
-    ("STM32F103C8", 64 * 1024, 20 * 1024),
+_PORT = re.compile(
+    r"^(auto|COM\d{1,3}"
+    r"|/dev/tty(?:ACM|USB|S|AMA)\d+"
+    r"|/dev/(?:tty|cu)\.[A-Za-z0-9._-]+"
+    r"|/dev/pts/\d+)$"
 )
 
 
@@ -55,6 +54,7 @@ class ProjectConfig:
     host_sim: dict
     flash: dict
     serial: SerialSpec
+    debug: dict = field(default_factory=dict)
     elab: dict = field(default_factory=dict)
     discovered: bool = False
 
@@ -94,7 +94,7 @@ def _discover(root: Path) -> ProjectConfig:
     raw = {
         "name": root.name,
         "chip": chip,
-        "cpu": "cortex-m3",
+        "cpu": cpu_of(chip, "cortex-m"),
         "target": "hardware",
         "build": build,
         "memory": {
@@ -114,7 +114,7 @@ def _from_mapping(root: Path, raw: dict, discovered: bool) -> ProjectConfig:
     chip = str(raw.get("chip") or "未知芯片")
     if len(chip) > 64 or any(ch in chip for ch in "\n\r/\\"):
         raise ConfigError("chip 不合法")
-    cpu = str(raw.get("cpu") or "cortex-m3")
+    cpu = str(raw.get("cpu") or cpu_of(chip, "cortex-m"))
     if not _CPU.match(cpu):
         raise ConfigError("cpu 不合法")
     target = str(raw.get("target") or "hardware")
@@ -127,8 +127,9 @@ def _from_mapping(root: Path, raw: dict, discovered: bool) -> ProjectConfig:
     default_build = {"kind": "none"} if backend == "elab" else {"kind": "gcc"}
     build = _build(raw.get("build") or default_build)
     host_sim = _host_sim(raw.get("hostSim") or {})
-    flash = _flash(raw.get("flash") or {})
+    flash = _flash(raw.get("flash") or {}, chip)
     serial = _serial(raw.get("serial") or {})
+    debug = _debug(raw.get("debug") or {})
     elab = _elab(raw.get("elab") or {})
     if backend == "elab" and not elab.get("project"):
         raise ConfigError("elab 后端需要 elab.project")
@@ -144,19 +145,15 @@ def _from_mapping(root: Path, raw: dict, discovered: bool) -> ProjectConfig:
         host_sim=host_sim,
         flash=flash,
         serial=serial,
+        debug=debug,
         elab=elab,
         discovered=discovered,
     )
 
 
 def _memory_for_chip(chip: str) -> MemorySpec:
-    spec = MemorySpec()
-    for prefix, flash, ram in _CHIP_MEM:
-        if chip.startswith(prefix):
-            spec.flash_size = flash
-            spec.ram_size = ram
-            break
-    return spec
+    _origin, flash, ram = memory_of(chip)
+    return MemorySpec(flash_size=flash, ram_size=ram)
 
 
 def _memory(raw: dict, chip: str) -> MemorySpec:
@@ -206,8 +203,8 @@ def _build(raw: dict) -> dict:
     if not isinstance(raw, dict):
         raise ConfigError("build 必须是对象")
     kind = str(raw.get("kind") or "gcc")
-    if kind not in ("gcc", "cmake", "make", "none"):
-        raise ConfigError("build.kind 只能是 gcc、cmake、make 或 none")
+    if kind not in ("gcc", "cmake", "make", "pio", "none"):
+        raise ConfigError("build.kind 只能是 gcc、cmake、make、pio 或 none")
     cflags = []
     for flag in raw.get("cflags") or []:
         text = str(flag)
@@ -244,11 +241,12 @@ def _host_sim(raw: dict) -> dict:
     }
 
 
-def _flash(raw: dict) -> dict:
+def _flash(raw: dict, chip: str) -> dict:
     if not isinstance(raw, dict):
         raise ConfigError("flash 必须是对象")
+    family = lookup_chip(chip)
     interface = str(raw.get("interface") or "stlink")
-    target = str(raw.get("target") or "stm32f1x")
+    target = str(raw.get("target") or (family.openocd if family and family.openocd else "unknown"))
     if not _TOKEN.match(interface) or not _TOKEN.match(target):
         raise ConfigError("flash.interface / flash.target 只能是 OpenOCD 脚本名")
     elf = str(raw.get("elf") or "")
@@ -263,7 +261,7 @@ def _serial(raw: dict) -> SerialSpec:
     if not isinstance(raw, dict):
         raise ConfigError("serial 必须是对象")
     port = str(raw.get("port") or "auto")
-    if not re.match(r"^(auto|COM\d+|/dev/tty(ACM|USB|S)\d+|/dev/pts/\d+)$", port):
+    if not _PORT.match(port):
         raise ConfigError("serial.port 只能是 auto、COMx 或 /dev/tty*")
     baud = int(raw.get("baud") or 115200)
     if baud < 300 or baud > 2_000_000:
@@ -279,6 +277,32 @@ def _serial(raw: dict) -> SerialSpec:
     if timeout < 1 or timeout > 120:
         raise ConfigError("serial.timeoutSec 需要在 1 到 120 之间")
     return SerialSpec(port=port, baud=baud, expect=expect, timeout_sec=timeout)
+
+
+def _debug(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise ConfigError("debug 必须是对象")
+    vendor = str(raw.get("vendorCfg") or "")
+    svd = str(raw.get("svd") or "")
+    if vendor:
+        vendor = _vendor_path(vendor, ".cfg")
+    if svd:
+        svd = _vendor_path(svd, ".svd")
+    interface = str(raw.get("interface") or "")
+    if interface and not _TOKEN.match(interface):
+        raise ConfigError("debug.interface 不合法")
+    return {"vendorCfg": vendor, "svd": svd, "interface": interface}
+
+
+def _vendor_path(value: str, suffix: str) -> str:
+    text = str(value).strip().replace("\\", "/")
+    if any(ch in text for ch in "\n\r\0"):
+        raise ConfigError("厂家文件路径不合法")
+    if not text.lower().endswith(suffix):
+        raise ConfigError(f"厂家文件要以 {suffix} 结尾")
+    if text.startswith("/") or (len(text) > 2 and text[1] == ":"):
+        return text
+    return _rel(text)
 
 
 def _elab(raw: dict) -> dict:

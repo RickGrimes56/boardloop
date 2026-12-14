@@ -3,9 +3,13 @@ description: 改固件后用 boardloop 自己拿编译和串口结果，不要�
 alwaysApply: true
 ---
 
-这个仓库用 boardloop 做固件闭环。工具是 `board_doctor`、`board_build`、`board_flash`、`board_serial`、`board_loop`、`board_log`、`board_cancel`、`board_status`。
+这个仓库用 boardloop 做 Cortex-M 固件闭环。编译、烧录、OpenOCD 调试和 COM 口都走工具，不要叫用户把日志贴回来。
 
-改了 `firmware/` 或用户的 MCU 工程之后，自己调用工具看结果。编译错误、链接错误、FLASH/RAM 占用、串口判据都在工具返回里。不要叫用户把日志贴回来。
+看串口时用 `board_ports`、`board_serial_open`，然后循环 `board_serial_read` 取新增行。这是给 Agent 的流。一次性的 `board_serial` 只适合等一条判据。驾驶舱上的串口面板是给人核对的。
+
+调试用 `board_debug_start`、`board_debug`、`board_debug_read`、`board_debug_stop`。厂家提供的 OpenOCD 目标脚本是 `.cfg`，填在 `debug.vendorCfg`。外设寄存器名用厂家 `.svd`。ST 多数可以先用 OpenOCD 自带的 target 脚本。
+
+工具还有 `board_scan`、`board_use`、`board_doctor`、`board_build`、`board_flash`、`board_loop`、`board_log`、`board_cancel`、`board_status`。
 
 `target` 为 `sim` 时，烧录步骤不会把固件写进芯片，串口文本来自主机上同一份代码。没有探针、没有串口、没有 arm-none-eabi-gcc 时，缺的是环境，不要反复重试烧录。
 

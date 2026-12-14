@@ -1,0 +1,8 @@
+{
+  "name": "boardloop",
+  "version": "0.2.0",
+  "description": "Cortex-M 编译、OpenOCD 烧录和调试，并把 COM 口日志分段送给 Agent。",
+  "license": "MIT",
+  "keywords": ["cortex-m", "stm32", "gd32", "openocd", "serial", "embedded", "mcu"],
+  "logo": "assets/logo.svg"
+}
