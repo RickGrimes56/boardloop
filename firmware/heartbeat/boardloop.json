@@ -1,0 +1,36 @@
+{
+  "name": "heartbeat",
+  "chip": "STM32F103C8",
+  "cpu": "cortex-m3",
+  "target": "sim",
+  "memory": {
+    "flashOrigin": "0x08000000",
+    "flashSize": 65536,
+    "ramOrigin": "0x20000000",
+    "ramSize": 20480
+  },
+  "build": {
+    "kind": "gcc",
+    "sources": ["startup.s", "src/main.c", "src/heartbeat.c"],
+    "includes": ["include"],
+    "ld": "stm32f103.ld",
+    "elf": "build/heartbeat.elf",
+    "cflags": ["-Os", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wextra", "-Werror"]
+  },
+  "hostSim": {
+    "sources": ["src/host_main.c", "src/heartbeat.c"],
+    "includes": ["include"],
+    "output": "build/heartbeat_host"
+  },
+  "flash": {
+    "interface": "stlink",
+    "target": "stm32f1x",
+    "elf": "build/heartbeat.elf"
+  },
+  "serial": {
+    "port": "auto",
+    "baud": 115200,
+    "expect": "\\[alive\\] tick=",
+    "timeoutSec": 5
+  }
+}

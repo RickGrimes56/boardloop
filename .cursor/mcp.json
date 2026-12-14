@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "boardloop": {
+      "command": "python3",
+      "args": ["${workspaceFolder}/boardloop/mcp_entry.py"],
+      "env": {
+        "BOARDLOOP_ROOT": "${workspaceFolder}/firmware/heartbeat"
+      }
+    }
+  }
+}

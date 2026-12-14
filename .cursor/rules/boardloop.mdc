@@ -1,0 +1,12 @@
+---
+description: 改固件后用 boardloop 自己拿编译和串口结果，不要让用户贴日志
+alwaysApply: true
+---
+
+这个仓库用 boardloop 做固件闭环。工具是 `board_doctor`、`board_build`、`board_flash`、`board_serial`、`board_loop`、`board_log`、`board_cancel`、`board_status`。
+
+改了 `firmware/` 或用户的 MCU 工程之后，自己调用工具看结果。编译错误、链接错误、FLASH/RAM 占用、串口判据都在工具返回里。不要叫用户把日志贴回来。
+
+`target` 为 `sim` 时，烧录步骤不会把固件写进芯片，串口文本来自主机上同一份代码。没有探针、没有串口、没有 arm-none-eabi-gcc 时，缺的是环境，不要反复重试烧录。
+
+同一时间只有一个任务。返回「已有任务在跑」时先 `board_status`，需要的话再 `board_cancel`，不要连着启动。

@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+.next/
+node_modules/
+out/
+*.elf
+*.map
+*.bin
+firmware/heartbeat/build/
+.boardloop.log

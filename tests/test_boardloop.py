@@ -1,0 +1,338 @@
+"""Parser, build, serial, HTTP, and MCP coverage for the firmware loop."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "firmware" / "heartbeat"
+sys.path.insert(0, str(ROOT))
+
+from boardloop.config import ConfigError, load_config  # noqa: E402
+from boardloop.engine import Engine  # noqa: E402
+from boardloop.parsers import parse_diagnostics, parse_memory_usage, settle_elab  # noqa: E402
+from boardloop.server import _make_handler, pid_path  # noqa: E402
+
+
+class ParserTests(unittest.TestCase):
+    def test_gcc_diagnostics(self) -> None:
+        text = "\n".join([
+            "src/main.c:42:5: error: 'foo' undeclared (first use in this function)",
+            "src/main.c:42:5: note: each undeclared identifier is reported only once",
+            "src/heartbeat.c:10:9: warning: unused variable 'n' [-Wunused-variable]",
+            "arm-none-eabi-ld: src/main.c:88: undefined reference to `Missing_Init'",
+        ])
+        errors, warnings = parse_diagnostics(text)
+        self.assertEqual(errors[0]["file"], "src/main.c")
+        self.assertEqual(errors[0]["line"], 42)
+        self.assertEqual(errors[1]["line"], 88)
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(len(errors), 2)
+
+    def test_memory_usage_line(self) -> None:
+        text = """
+Memory region         Used Size  Region Size  %age Used
+           FLASH:         372 B        64 KB      0.57%
+             RAM:           4 B        20 KB      0.02%
+"""
+        memory = parse_memory_usage(text)
+        assert memory is not None
+        self.assertEqual(memory["flash"]["used"], 372)
+        self.assertEqual(memory["flash"]["size"], 65536)
+        self.assertAlmostEqual(memory["ram"]["pct"], 0.02)
+
+    def test_elab_summary(self) -> None:
+        text = "RAM 16.29% · FLASH 9.39%\nVerified OK\n[alive] tick=1\n"
+        settled = settle_elab(text, 0)
+        self.assertTrue(settled["verified"])
+        self.assertTrue(settled["alive"])
+        self.assertAlmostEqual(settled["memory"]["flash"]["pct"], 9.39)
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.project = self.tmp / "heartbeat"
+        shutil.copytree(SAMPLE, self.project, ignore=shutil.ignore_patterns("build"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp)
+
+    def test_rejects_path_escape_and_injected_flags(self) -> None:
+        raw = json.loads((self.project / "boardloop.json").read_text(encoding="utf-8"))
+        raw["build"]["sources"] = ["../secrets.c"]
+        (self.project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+        with self.assertRaises(ConfigError):
+            load_config(self.project)
+
+        raw = json.loads((SAMPLE / "boardloop.json").read_text(encoding="utf-8"))
+        raw["build"]["cflags"] = ["-I/tmp"]
+        (self.project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+        with self.assertRaises(ConfigError):
+            load_config(self.project)
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.project = self.tmp / "heartbeat"
+        shutil.copytree(SAMPLE, self.project, ignore=shutil.ignore_patterns("build"))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_sim_loop_reports_memory_and_serial(self) -> None:
+        engine = Engine(self.project)
+        state = engine.wait(engine.start("loop", "cli"), timeout=90)
+        self.assertEqual(state["run"]["status"], "ok", format_failure(state))
+        self.assertEqual(state["steps"][1]["status"], "ok")
+        self.assertEqual(state["steps"][2]["status"], "sim")
+        self.assertGreater(state["memory"]["flash"]["used"], 0)
+        self.assertGreater(state["memory"]["ram"]["used"], 0)
+        self.assertEqual(state["serial"]["verdict"], "ok")
+        self.assertTrue(state["serial"]["simulated"])
+        self.assertGreaterEqual(len(state["serial"]["wave"]), 8)
+        self.assertEqual(state["errors"], [])
+        self.assertNotIn("warning:", state["logs"]["build"])
+        self.assertIn("[alive] tick=1", state["logs"]["serial"])
+        self.assertIn("[alive] tick=1", state["serial"]["detail"])
+        self.assertNotIn("\\", state["serial"]["detail"])
+        again = engine.wait(engine.start("build", "cli"), timeout=60)
+        self.assertEqual(again["run"]["status"], "ok", format_failure(again))
+        self.assertEqual(again["serial"]["verdict"], "ok")
+        self.assertEqual(again["steps"][2]["status"], "sim")
+        self.assertEqual(again["steps"][3]["status"], "ok")
+        self.assertGreater(again["memory"]["flash"]["used"], 0)
+
+    def test_build_failure_is_structured(self) -> None:
+        path = self.project / "src" / "main.c"
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(
+                "Heartbeat_Init();",
+                "Heartbeat_Init();\n        missing_symbol();",
+            ),
+            encoding="utf-8",
+        )
+        engine = Engine(self.project)
+        state = engine.wait(engine.start("build", "cli"), timeout=60)
+        self.assertEqual(state["run"]["status"], "failed", format_failure(state))
+        self.assertTrue(any("missing_symbol" in item["message"] for item in state["errors"]))
+        self.assertTrue(any(item["file"].endswith("src/main.c") for item in state["errors"]))
+
+    def test_cancel_stops_a_running_command(self) -> None:
+        engine = Engine(self.project)
+        holder: dict = {}
+
+        def work() -> None:
+            holder["result"] = engine.run_argv(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                engine.root,
+                20,
+                "build",
+            )
+
+        thread = threading.Thread(target=work)
+        thread.start()
+        time.sleep(0.4)
+        engine.request_cancel()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(holder["result"].cancelled)
+
+    def test_hardware_serial_reads_a_pty(self) -> None:
+        import pty
+
+        master, slave = pty.openpty()
+        try:
+            name = os.ttyname(slave)
+            raw = json.loads((self.project / "boardloop.json").read_text(encoding="utf-8"))
+            raw["target"] = "hardware"
+            raw["serial"]["port"] = name
+            raw["serial"]["timeoutSec"] = 3
+            (self.project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+
+            def write() -> None:
+                time.sleep(0.3)
+                os.write(master, b"boot\n[alive] tick=4\nwave,1,-2,3\n")
+
+            threading.Thread(target=write, daemon=True).start()
+            engine = Engine(self.project)
+            state = engine.wait(engine.start("serial", "cli"), timeout=10)
+            self.assertEqual(state["serial"]["verdict"], "ok", format_failure(state))
+            self.assertFalse(state["serial"]["simulated"])
+            self.assertEqual(state["serial"]["wave"][0]["sq"], 3)
+        finally:
+            os.close(master)
+            os.close(slave)
+
+
+class HttpTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.project = self.tmp / "heartbeat"
+        shutil.copytree(SAMPLE, self.project, ignore=shutil.ignore_patterns("build"))
+        self.engine = Engine(self.project)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.engine))
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.httpd.server_address[1]
+
+    def tearDown(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(3)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_cross_site_write_is_rejected(self) -> None:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/run",
+            data=b'{"action":"doctor"}',
+            method="POST",
+            headers={"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+        )
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_second_run_is_busy(self) -> None:
+        import pty
+
+        master, slave = pty.openpty()
+        try:
+            raw = json.loads((self.project / "boardloop.json").read_text(encoding="utf-8"))
+            raw["target"] = "hardware"
+            raw["serial"]["port"] = os.ttyname(slave)
+            raw["serial"]["timeoutSec"] = 4
+            (self.project / "boardloop.json").write_text(json.dumps(raw), encoding="utf-8")
+            status, _payload = post(self.port, "/api/run", {"action": "serial", "actor": "user"})
+            self.assertEqual(status, 202)
+            time.sleep(0.2)
+            status, payload = post(self.port, "/api/run", {"action": "doctor"})
+            self.assertEqual(status, 409)
+            self.assertIn("已有任务", payload["error"])
+        finally:
+            os.close(master)
+            os.close(slave)
+
+
+class McpTests(unittest.TestCase):
+    def test_agent_loop_returns_the_log(self) -> None:
+        tmp = Path(tempfile.mkdtemp())
+        project = tmp / "heartbeat"
+        shutil.copytree(SAMPLE, project, ignore=shutil.ignore_patterns("build"))
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        env = os.environ.copy()
+        env["BOARDLOOP_PORT"] = str(port)
+        env["BOARDLOOP_ROOT"] = str(project)
+        env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "boardloop" / "mcp_entry.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            cwd=str(ROOT),
+        )
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        try:
+            send(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            init = read_message(proc.stdout)
+            self.assertEqual(init["result"]["serverInfo"]["name"], "boardloop")
+            send(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+            listed = read_message(proc.stdout)
+            names = [item["name"] for item in listed["result"]["tools"]]
+            self.assertIn("board_loop", names)
+            send(proc, {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "board_loop", "arguments": {}},
+            })
+            called = read_message(proc.stdout)
+            text = called["result"]["content"][0]["text"]
+            self.assertIn("结论: 通过", text)
+            self.assertIn("仿真", text)
+            self.assertIn("FLASH", text)
+            self.assertNotIn("missing_symbol", text)
+        finally:
+            proc.kill()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+            path = pid_path(port)
+            if path.is_file():
+                try:
+                    os.kill(int(path.read_text(encoding="utf-8").strip()), signal.SIGTERM)
+                except (ProcessLookupError, ValueError):
+                    pass
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def post(port: int, path: str, body: dict) -> tuple[int, dict]:
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=json.dumps(body).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read().decode("utf-8"))
+
+
+def send(proc: subprocess.Popen, message: dict) -> None:
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps(message).encode("utf-8") + b"\n")
+    proc.stdin.flush()
+
+
+def read_message(stream) -> dict:
+    line = stream.readline()
+    if not line:
+        raise AssertionError("MCP 没有返回")
+    if line.lstrip().startswith(b"{"):
+        return json.loads(line.decode("utf-8"))
+    headers = {}
+    while line not in (b"\r\n", b"\n"):
+        key, value = line.split(b":", 1)
+        headers[key.decode().lower().strip()] = value.decode().strip()
+        line = stream.readline()
+    length = int(headers["content-length"])
+    return json.loads(stream.read(length).decode("utf-8"))
+
+
+def format_failure(state: dict) -> str:
+    return json.dumps(
+        {
+            "run": state.get("run"),
+            "steps": state.get("steps"),
+            "errors": state.get("errors"),
+            "logs": state.get("logs"),
+        },
+        ensure_ascii=False,
+    )[:4000]
+
+
+if __name__ == "__main__":
+    unittest.main()
