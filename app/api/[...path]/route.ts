@@ -1,6 +1,7 @@
 import { daemonPort, startDaemon } from "@/lib/daemon";
+import { redactPayload } from "@/lib/redact";
 
-const allowed = new Set(["health", "state", "events", "run", "cancel", "options", "config"]);
+const allowed = new Set(["health", "state", "run", "cancel", "options", "config"]);
 const maxBody = 65536;
 
 async function proxy(request: Request, context: { params: Promise<{ path: string[] }> }) {
@@ -35,13 +36,27 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     const text = message.startsWith("fetch failed") ? "驾驶舱服务没有起来。本机需要 Python 3.10+。" : message;
     return Response.json({ ok: false, error: text }, { status: 503 });
   }
-  const out = new Headers();
-  const upstreamType = upstream.headers.get("content-type");
-  if (upstreamType) {
-    out.set("content-type", upstreamType);
+  const upstreamType = upstream.headers.get("content-type") || "";
+  if (!upstreamType.includes("application/json")) {
+    const out = new Headers();
+    if (upstreamType) {
+      out.set("content-type", upstreamType);
+    }
+    out.set("cache-control", "no-store");
+    return new Response(upstream.body, { status: upstream.status, headers: out });
   }
-  out.set("cache-control", "no-store");
-  return new Response(upstream.body, { status: upstream.status, headers: out });
+  const raw = await upstream.text();
+  try {
+    return Response.json(redactPayload(JSON.parse(raw)), {
+      status: upstream.status,
+      headers: { "cache-control": "no-store" },
+    });
+  } catch {
+    return new Response(raw, {
+      status: upstream.status,
+      headers: { "content-type": upstreamType, "cache-control": "no-store" },
+    });
+  }
 }
 
 async function readBody(request: Request): Promise<string | Response> {

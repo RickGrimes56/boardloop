@@ -68,20 +68,9 @@ export function Cockpit() {
     };
     void pull();
     const timer = window.setInterval(() => void pull(), 800);
-    const source = new EventSource("/api/events");
-    source.addEventListener("state", (event) => {
-      try {
-        apply(JSON.parse((event as MessageEvent).data) as BoardState);
-      } catch {
-        if (alive) {
-          setError("驾驶舱服务没有起来。本机需要 Python 3.10+。");
-        }
-      }
-    });
     return () => {
       alive = false;
       window.clearInterval(timer);
-      source.close();
     };
   }, []);
 
